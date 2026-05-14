@@ -254,7 +254,88 @@ extend and customise.
 
 ---
 
-## 7. Publish to a free demo link
+## 7. Uploading your own data — file format
+
+You can replace the sample dataset with your own by switching the
+sidebar **Data source** to **Upload Excel / CSV** and dropping a
+file in. This section is the exact specification of what that
+file must look like.
+
+### Accepted file types
+
+| Format | Notes |
+|---|---|
+| `.xlsx` | First sheet is read; additional sheets are ignored. |
+| `.csv` | UTF-8, comma-separated, header in the first row. |
+
+Max upload size: 50 MB (set in `.streamlit/config.toml`).
+
+### Required columns
+
+The cleaner rejects the file unless **all** of these are present.
+Column names are case-sensitive.
+
+| Column | Type | Description | Example value |
+|---|---|---|---|
+| `period` | date | Month-end date for the row. Any parseable date works (`2025-01-31`, `2025-01`, `Jan 2025`); the cleaner rolls it to month-end. | `2025-08-31` |
+| `entity` | string | Reporting entity / subsidiary / legal entity. Any text. | `US`, `EMEA`, `APAC`, `India`, `LATAM` |
+| `department` | string | Cost center / department. Any text. | `Sales`, `Marketing`, `R&D`, `G&A`, `Customer Success`, `Operations` |
+| `account_category` | enum | Which P&L bucket the line belongs to. **Must be exactly one of:** `Revenue`, `COGS`, `OpEx`. Rows with any other value are kept in raw view but excluded from KPI rollups (you'll see a warning). | `Revenue` |
+| `account` | string | GL account name. Any text. | `Subscription`, `Hosting`, `Marketing OpEx` |
+| `budget` | number | Budgeted amount in your reporting currency. Blank → `0.0`. | `1166667` |
+| `actual` | number | Realised amount in the same currency. Blank → `0.0`. | `1298421` |
+
+### Optional columns
+
+| Column | Type | Description | Example value |
+|---|---|---|---|
+| `gl_code` | string | Chart-of-accounts code. Auto-standardised (uppercased, whitespace stripped). If absent, replaced with `—`. | `4000-SUB`, `6100-OPX` |
+| `prior_year` | number | Same-period prior-year actual. Enables YoY metrics. Blank → `0.0`; column missing → `0.0` for all rows. | `1080000` |
+
+### Worked example — 5 valid rows (CSV)
+
+```csv
+period,entity,department,account_category,account,gl_code,budget,actual,prior_year
+2025-01-31,US,Sales,Revenue,Subscription,4000-SUB,5500000,5775000,4675000
+2025-01-31,EMEA,Sales,Revenue,Subscription,4000-SUB,3000000,2940000,2550000
+2025-01-31,US,Operations,COGS,Hosting,5000-HST,825000,830000,701250
+2025-01-31,US,Marketing,OpEx,Marketing OpEx,6100-OPX,641667,654500,545417
+2025-01-31,US,R&D,OpEx,R&D OpEx,6200-OPX,1100000,1100000,935000
+```
+
+The exact same shape works in `.xlsx` — keep the header row in row 1.
+
+### What the cleaner does to your file
+
+When you upload, `data_cleaning.clean()` runs these steps in order:
+
+1. **Schema check** — fails the upload if any required column is missing, with a message naming the missing fields.
+2. **Date parsing** — `period` is coerced via `pd.to_datetime`; unparseable rows are dropped (with a warning showing how many).
+3. **Month-end normalisation** — every date is rolled forward to the last day of its month so `2025-01-05` and `2025-01-31` end up in the same period bucket.
+4. **GL code standardisation** — `gl_code` uppercased and whitespace stripped: `'4000 sub'` → `'4000SUB'`, `'4000-sub'` → `'4000-SUB'`.
+5. **Numeric coercion** — `budget`, `actual`, `prior_year` cast to `float`; non-numeric cells become `0.0`.
+6. **String trim** — `entity`, `department`, `account_category`, `account` whitespace-stripped.
+7. **Duplicate removal** — rows identical across all required columns are deduped (with a warning showing the count).
+8. **Unknown-category warning** — any `account_category` not in `{Revenue, COGS, OpEx}` triggers a warning; the rows stay in the fact table but are excluded from KPI calculations.
+
+### Tips & gotchas
+
+- **One currency only.** The app does no FX translation — all amounts are assumed in a single reporting currency. Convert before uploading if you have multi-currency data.
+- **Pre-aggregate extra dimensions.** If your ledger has finer slices (location, project, cost-center sub-codes), aggregate them out before upload. The app's dimensions are `entity × department × account_category × account`.
+- **Long format, not wide.** Put every month's rows into one long table. Do **not** pivot months across columns — one row per `(period, entity, department, account)` combination.
+- **`account_category` is case-sensitive.** `revenue` is not the same as `Revenue` — you'll get a warning and the row will be skipped from KPIs.
+- **Zero-budget rows are fine.** Variance-by-account will show `—` for them because percentage variance is undefined when budget is zero. Nothing breaks.
+- **Use the sample file as a template.** `data/sample_data.xlsx` is auto-generated on first run; its `fact` sheet is exactly the upload format and its `schema` sheet documents every column. Open it in Excel, replace the numbers, save, upload.
+
+### What the app does **not** validate
+
+- It does **not** check that revenue + COGS + OpEx are economically sensible (e.g., COGS > Revenue is accepted as-is).
+- It does **not** detect mis-signed amounts (a positive expense vs a negative expense). Use the same sign convention as the sample: all amounts positive, the engine handles the sign of COGS/OpEx internally.
+- It does **not** verify that `prior_year` covers the same periods as `budget`/`actual` — supply it only where you have it.
+
+---
+
+## 8. Publish to a free demo link
 
 > **Bottom line:** for a Streamlit app, **Streamlit Community Cloud** is
 > the right answer. It's free, made for this framework, and gives you a
@@ -323,7 +404,7 @@ Sleeps after 15 min of inactivity on the free tier.
 
 ---
 
-## 8. Further reading (free, reputable)
+## 9. Further reading (free, reputable)
 
 - **CFI** — Corporate Finance Institute. Free articles on every FP&A concept above.
 - **Wall Street Prep** — three-statement modelling tutorials.

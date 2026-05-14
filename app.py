@@ -391,6 +391,65 @@ def page_commentary(fact: pd.DataFrame) -> None:
         st.json(payload, expanded=False)
 
 
+def _render_upload_format_help() -> None:
+    st.subheader("Upload format")
+    st.markdown(
+        "Your `.xlsx` or `.csv` must contain these columns (case-sensitive). "
+        "See **Documentation** for the full spec including cleaner behaviour and gotchas."
+    )
+
+    required = pd.DataFrame({
+        "Column": ["period", "entity", "department", "account_category", "account", "budget", "actual"],
+        "Type": ["date", "string", "string", "enum", "string", "number", "number"],
+        "Allowed / Example": [
+            "Month-end date — e.g. 2025-08-31",
+            "US / EMEA / APAC / India / …",
+            "Sales / Marketing / R&D / G&A / …",
+            "Revenue · COGS · OpEx (exact spelling)",
+            "GL account name — e.g. Subscription",
+            "Budgeted amount in one currency",
+            "Realised amount in same currency",
+        ],
+    })
+    optional = pd.DataFrame({
+        "Column": ["gl_code", "prior_year"],
+        "Type": ["string", "number"],
+        "Allowed / Example": [
+            "GL code — e.g. 4000-SUB (auto-uppercased)",
+            "Same-period prior-year actual — enables YoY",
+        ],
+    })
+
+    st.markdown("**Required columns**")
+    st.dataframe(required, use_container_width=True, hide_index=True)
+    st.markdown("**Optional columns**")
+    st.dataframe(optional, use_container_width=True, hide_index=True)
+
+    st.markdown("**Example — 5 valid rows**")
+    st.code(
+        "period,entity,department,account_category,account,gl_code,budget,actual,prior_year\n"
+        "2025-01-31,US,Sales,Revenue,Subscription,4000-SUB,5500000,5775000,4675000\n"
+        "2025-01-31,EMEA,Sales,Revenue,Subscription,4000-SUB,3000000,2940000,2550000\n"
+        "2025-01-31,US,Operations,COGS,Hosting,5000-HST,825000,830000,701250\n"
+        "2025-01-31,US,Marketing,OpEx,Marketing OpEx,6100-OPX,641667,654500,545417\n"
+        "2025-01-31,US,R&D,OpEx,R&D OpEx,6200-OPX,1100000,1100000,935000",
+        language="csv",
+    )
+
+    ensure_sample_data()
+    with open(SAMPLE_DATA_PATH, "rb") as f:
+        st.download_button(
+            "Download sample template (XLSX)",
+            data=f.read(),
+            file_name="fpa_upload_template.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+    st.caption(
+        "Tips · all amounts in one currency (no FX) · long format (one row per period × entity × account) "
+        "· `account_category` is case-sensitive · blank numbers become 0."
+    )
+
+
 def page_docs(_fact: pd.DataFrame) -> None:
     st.title("Documentation & Glossary")
     st.caption(
@@ -454,7 +513,9 @@ def _load_data() -> pd.DataFrame | None:
         up = st.file_uploader("Upload file", type=["xlsx", "csv"])
         if up is None:
             st.info("Upload a file to continue, or switch to **Sample dataset**.")
+            st.session_state["_show_upload_help"] = True
             return None
+        st.session_state["_show_upload_help"] = False
         try:
             if up.name.endswith(".csv"):
                 raw = pd.read_csv(up)
@@ -478,6 +539,9 @@ def main() -> None:
     if fact is None:
         st.title("AI-Powered FP&A & EPM Analytics Platform")
         st.write("Pick a data source on the left to get started.")
+        if st.session_state.get("_show_upload_help"):
+            st.divider()
+            _render_upload_format_help()
         return
 
     with st.sidebar:
